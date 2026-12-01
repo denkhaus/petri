@@ -10,8 +10,8 @@ use serde_json::{Map, Value, json};
 
 use super::{
     AGENT_TIMEOUT, COMMAND_TIMEOUT, Ctx, EnvValue, FailurePolicy, HUMAN_TIMEOUT, Kind, NodeRef,
-    ROUTES_KEY, STRUCTURAL_TIMEOUT, attrs, duration_ms, fallbacks, lints, placeholder, policy,
-    promotion, routing, settings, shape_of, skills, subagents, threads,
+    ROUTES_KEY, STRUCTURAL_TIMEOUT, attrs, duration_ms, fallbacks, fork_script_shape, lints,
+    placeholder, policy, promotion, routing, settings, shape_of, skills, subagents, threads,
 };
 use crate::kinds::{
     AGENT_KIND, COMMAND_KIND, HUMAN_KIND, MAX_OUTPUT_RETRIES, PROMPT_KIND, STAGE_KIND, WAIT_KIND,
@@ -36,6 +36,10 @@ impl Ctx<'_> {
         }
         lints::reserved_keyword_node_id(node, &mut self.diags);
         lints::inert_attributes(node, kind, &mut self.diags);
+        // Fabro fork (denkhaus/work#1327): a `script` on a non-command node
+        // is refused, not warned about — the engine would silently run the
+        // node as its own kind and the script would never fire.
+        fork_script_shape::script_requires_command(node, kind, &mut self.diags);
         lints::for_each_requires_parallel(node, kind, &mut self.diags);
         lints::retry_targets(
             &node.attrs,

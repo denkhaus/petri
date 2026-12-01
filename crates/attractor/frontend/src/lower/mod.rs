@@ -16,6 +16,7 @@
 mod attrs;
 mod compaction;
 pub mod fallbacks;
+mod fork_script_shape;
 mod imports;
 mod lints;
 mod loops;
