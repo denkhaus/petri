@@ -46,9 +46,18 @@ pub enum DirectiveError {
     UnknownOutcome { value: String },
 }
 
-/// Every top-level JSON object in `text`, outermost only, as slices.
-fn json_objects(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
+/// The outcome of scanning `text` for top-level JSON objects.
+struct Scan<'a> {
+    /// Every complete top-level JSON object, outermost only, as slices.
+    objects:         Vec<&'a str>,
+    /// Whether the text ends inside an object that never closed: a `{`
+    /// was opened but no balanced object ever completed — the signature
+    /// of output cut off mid-JSON (the output cap).
+    unbalanced_tail: bool,
+}
+
+fn scan_objects(text: &str) -> Scan<'_> {
+    let mut objects = Vec::new();
     let bytes = text.as_bytes();
     let mut depth = 0_usize;
     let mut start = None;
@@ -80,13 +89,27 @@ fn json_objects(text: &str) -> Vec<&str> {
                     && text.is_char_boundary(s)
                     && text.is_char_boundary(index + 1)
                 {
-                    out.push(&text[s..=index]);
+                    objects.push(&text[s..=index]);
                 }
             }
             _ => {}
         }
     }
-    out
+    Scan {
+        objects,
+        unbalanced_tail: depth > 0,
+    }
+}
+
+/// Every top-level JSON object in `text`, outermost only, as slices.
+fn json_objects(text: &str) -> Vec<&str> {
+    scan_objects(text).objects
+}
+
+/// Whether `text` ends inside a JSON object that never closed — the
+/// signature of a response truncated mid-JSON by the output cap.
+pub(crate) fn has_unbalanced_object(text: &str) -> bool {
+    scan_objects(text).unbalanced_tail
 }
 
 /// The last complete top-level JSON object in `text`.
