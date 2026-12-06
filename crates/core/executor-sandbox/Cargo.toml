@@ -43,6 +43,9 @@ tracing.workspace = true
 
 [dev-dependencies]
 testkit.workspace = true
+# The cook-level wait-bound pin (work#1589 fold 3) drives the serialized
+# cook on tokio's paused clock: one hour of waiting in no wall time.
+tokio = { workspace = true, features = ["test-util"] }
 # The in-process source's shutdown is tested against the real Host provider.
 sandbox-driver-host.workspace = true
 # Fork feature (work#1551): the storm pin drives the environment cook

@@ -250,6 +250,16 @@ async fn ensure_serialized(
     // the daemon. A loser waits for the winner's mint — or, when the
     // winner died without cleanup, reclaims the lock after the grace
     // and becomes the winner itself (decision 3).
+    //
+    // The wait bound is COOK-LEVEL (denkhaus/work#1589 fold 3): the
+    // clock starts at the first CAS attempt and survives every takeover
+    // — a waiter that takes over a dead winner and loses the re-acquire
+    // to the next winner waits on the SAME clock, so a chain of dead
+    // winners cannot extend this cook's total wait past
+    // [`cook_lock::WAIT_BOUND`]. Without the shared clock each
+    // TakeOver -> CAS loss pair started a fresh window and the bound
+    // never fired.
+    let wait_started = tokio::time::Instant::now();
     let mut took_over = false;
     loop {
         match cook_lock::try_acquire(provider, &tag, &holder_name).await {
@@ -296,7 +306,7 @@ async fn ensure_serialized(
             }
             Ok(None) => {
                 tracing::info!(%tag, "env image cook: another process holds the lock — waiting for its mint");
-                match wait_for_mint(provider, one_shot, &tag).await {
+                match wait_for_mint(provider, one_shot, &tag, wait_started).await {
                     Ok(MintWait::Minted) => {
                         retire(&mut cleanup, &tag).await;
                         let cook = ImageCook::Waited {
@@ -334,13 +344,22 @@ async fn ensure_serialized(
 /// lock gone, dead, or orphaned by a dead winner past the grace is
 /// taken over — [`MintWait::LockAvailable`] sends the caller back to
 /// the CAS as the new winner.
+///
+/// `started` is the COOK-level clock (denkhaus/work#1589 fold 3): the
+/// caller mints it once at its first CAS attempt and hands it to every
+/// wait window, so the bound bounds the WHOLE cook's waiting — a chain
+/// of dead winners (takeover, CAS loss, next dead winner, …) cannot
+/// reset the clock window by window and wait past the bound
+/// indefinitely. A takeover that ends in this cook building is not
+/// wait-bounded at all: the cook is then the winner, and the build is
+/// the winner's own work.
 #[cfg(feature = "env-image-evict")]
 async fn wait_for_mint(
     provider: &Arc<dyn SandboxProvider>,
     one_shot: &dyn sandbox_driver::OneShot,
     tag: &str,
+    started: tokio::time::Instant,
 ) -> Result<MintWait, EnvError> {
-    let started = tokio::time::Instant::now();
     let mut stale_since: Option<tokio::time::Instant> = None;
     loop {
         if probe_present(one_shot, tag).await {
@@ -428,6 +447,10 @@ async fn wait_for_mint(
 /// The fail-closed wait outcome (decision 2): a routable error that
 /// PARKS the run — the scope's acquisition fails, every firing in the
 /// scope fails routably, and nothing builds concurrently.
+///
+/// `waited` is the COOK-level total (denkhaus/work#1589 fold 3): every
+/// wait window of this cook, takeovers included, measured from the
+/// first CAS attempt — not the last window's local clock.
 #[cfg(feature = "env-image-evict")]
 fn park_error(tag: &str, waited: Duration) -> EnvError {
     tracing::warn!(%tag, waited_secs = waited.as_secs(), "env image cook: the wait outlived its bound — parking the run");

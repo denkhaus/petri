@@ -22,6 +22,8 @@
 mod acquire_tests;
 mod actions;
 mod backend;
+#[cfg(all(test, feature = "env-image-evict"))]
+mod cook_clock_tests;
 #[cfg_attr(
     not(feature = "env-image-evict"),
     allow(
