@@ -121,7 +121,7 @@ fn translate(id: String, question: &PebbleQuestion) -> Question {
         ),
         reference: None,
         timeout_ms: None,
-        context: None,
+        context: question.context.clone(),
     }
 }
 

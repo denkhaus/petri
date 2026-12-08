@@ -916,6 +916,42 @@ async fn an_agent_question_rides_the_core_question_protocol() {
     );
 }
 
+/// The context pitch an agent question carries rides the bridge: the core
+/// protocol's `context` is the question's own, unchanged, so the host shows
+/// the why above the answer controls.
+#[tokio::test]
+async fn an_agent_question_carries_its_context_pitch() {
+    let dir = RunDir::new("pebble-question-context");
+    let (client, _provider) = scripted_client(vec![
+        ScriptedCall::response(tool_call_response(
+            "AskUserQuestion",
+            "ask",
+            json!({"questions":[{"question":"Which file?","header":"File","context":"## Why\nThe queue is blocked behind this fork.","options":[{"label":"README"},{"label":"CHANGELOG"}],"multiSelect":false}]}),
+        )),
+        ScriptedCall::response(text_response("Editing CHANGELOG.")),
+    ]);
+    let rt = runtime(&dir, client);
+    let answerer = Arc::new(GateAnswerer {
+        handle: Mutex::new(None),
+        answer: Answer::choice("option_2"),
+        asked:  Mutex::new(Vec::new()),
+    });
+    let graph = graph("");
+    let driver = rt.driver(graph.clone()).observe(answerer.clone());
+    *answerer.handle.lock().expect("not poisoned") = Some(driver.handle());
+    let report = rt
+        .run_verified(graph, |_| Ok::<_, ReplayMismatch>(driver))
+        .await
+        .expect("replay is byte-identical");
+    assert_eq!(report.status, RunStatus::Success);
+    let asked = answerer.asked.lock().expect("not poisoned").clone();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        asked[0].context.as_deref(),
+        Some("## Why\nThe queue is blocked behind this fork."),
+    );
+}
+
 /// A native agent attempt is `ExecutorEnforced`: the driver owns the
 /// deadline and cancels Pebble through the prompt's cancellation token.
 /// Pebble's own wall-clock timer is left unset, so the attempt reports
